@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -26,6 +26,15 @@ jobs:
           curl -fL -o model/inst.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx
           test $(stat -c %s model/inst.onnx) -gt 60000000
           mkdir _site && cp -r index.html app.js dsp.js sw.js vendor model _site/
+      - name: Build the single-file offline version and publish it as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install onnx numpy
+          python3 tools/make_offline.py
+          gh release delete offline-latest --cleanup-tag --yes || true
+          gh release create offline-latest VocalRemover-offline.html --title "Offline single-file version" --notes "One HTML file with the model embedded. Download it and open it in Chrome, Edge or Firefox. No internet needed. Slower than the hosted site because browsers run local files single-threaded."
+          mv VocalRemover-offline.html _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

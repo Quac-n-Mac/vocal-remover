@@ -6,10 +6,25 @@ if('serviceWorker' in navigator && !crossOriginIsolated && location.protocol.sta
 }
 let ort,session,engine='';
 async function loadModel(setStat){
+  const OFF=document.getElementById('emb-model');
+  let buf;
+  if(OFF){
+    const raw=async(id,gz)=>{const t=document.getElementById(id).textContent.trim();const r=await fetch('data:application/octet-stream;base64,'+t);
+      return gz?new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():r.arrayBuffer()};
+    setStat('Unpacking offline engine...',0.02);
+    const mod=async(id,gz)=>URL.createObjectURL(new Blob([await raw(id,gz)],{type:'text/javascript'}));
+    const wasm=URL.createObjectURL(new Blob([await raw('emb-wasm',true)],{type:'application/wasm'}));
+    const ortUrl=await mod('emb-ort',true),glue=await mod('emb-glue',true);
+    ort=await import(ortUrl);
+    ort.env.wasm.wasmPaths={mjs:glue,wasm:wasm};
+    ort.env.wasm.numThreads=crossOriginIsolated?Math.min(navigator.hardwareConcurrency||4,8):1;
+    setStat('Unpacking model...',0.1);
+    buf=new Uint8Array(await raw('emb-model',false));
+  }else{
   ort=await import('./vendor/ort.webgpu.min.mjs');
   ort.env.wasm.wasmPaths=new URL('./vendor/',location.href).href;
   ort.env.wasm.numThreads=crossOriginIsolated?Math.min(navigator.hardwareConcurrency||4,8):1;
-  const url='model/inst.onnx';let buf;
+  const url='model/inst.onnx';
   try{const c=await caches.open('vr-model-v1');let r=await c.match(url);
     if(!r){const net=await fetch(url);const len=+net.headers.get('content-length')||66759214;
       const rd=net.body.getReader();const parts=[];let got=0;
@@ -18,6 +33,7 @@ async function loadModel(setStat){
       await c.put(url,new Response(buf));}
     else buf=new Uint8Array(await r.arrayBuffer());
   }catch(e){const net=await fetch(url);buf=new Uint8Array(await net.arrayBuffer())}
+  }
   setStat('Starting engine...',0.16);
   const tryEp=async ep=>{const s=await ort.InferenceSession.create(buf,{executionProviders:[ep],graphOptimizationLevel:'all',enableMemPattern:false,enableCpuMemArena:false});
     // smoke test
