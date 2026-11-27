@@ -4,15 +4,16 @@ const $=id=>document.getElementById(id);
 if('serviceWorker' in navigator && !crossOriginIsolated && location.protocol.startsWith('http')){
   navigator.serviceWorker.register('sw.js').then(r=>{ if(!navigator.serviceWorker.controller) setTimeout(()=>location.reload(),300) }).catch(()=>{});
 }
-let ort,engine='';const sessions={};
+let ort,engine='';const sessions={},ready={};let sink=()=>{};const T0=performance.now();const tm=(l)=>console.log('[t] '+l+' '+Math.round(performance.now()-T0)+' ms');
 const MODELS={
   fast:{file:'model/fast.onnx',emb:'emb-model-fast',dimf:2048,stem:'vocals',size:15e6,cache:'vr-fast-v1'},
   quality:{file:'model/inst.onnx',emb:'emb-model',dimf:3072,stem:'inst',size:33.4e6,cache:'vr-model-v2'}};
+const GOL=new URLSearchParams(location.search).get('gol')||'all',SMOKE_WASM=new URLSearchParams(location.search).get('smoke')==='1';
 const OFF=!!document.getElementById('emb-ort');
 const raw=async(id,gz)=>{const t=document.getElementById(id).textContent.trim();const r=await fetch('data:application/octet-stream;base64,'+t);
   return gz?new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():r.arrayBuffer()};
-async function loadEngine(setStat){
-  if(ort)return;
+async function loadEngine(){
+  if(ort)return;const setStat=(t,p)=>sink(t,p);tm('engine start');
   if(OFF){
     setStat('Unpacking offline engine...',0.02);
     const mod=async(id,gz)=>URL.createObjectURL(new Blob([await raw(id,gz)],{type:'text/javascript'}));
@@ -24,11 +25,12 @@ async function loadEngine(setStat){
     ort=await import('./vendor/ort.webgpu.min.mjs');
     ort.env.wasm.wasmPaths=new URL('./vendor/',location.href).href;
   }
-  ort.env.wasm.numThreads=crossOriginIsolated?Math.min(navigator.hardwareConcurrency||4,8):1;
+  ort.env.wasm.numThreads=crossOriginIsolated?Math.min(navigator.hardwareConcurrency||4,8):1;tm('ort module loaded');
 }
-async function loadModel(mode,setStat){
+async function loadModel(mode){
   if(sessions[mode])return sessions[mode];
-  await loadEngine(setStat);
+  const setStat=(t,p)=>sink(t,p);
+  await loadEngine();
   const M=MODELS[mode];let buf;
   if(OFF){setStat('Unpacking model...',0.1);buf=new Uint8Array(await raw(M.emb,false))}
   else{
@@ -42,11 +44,11 @@ async function loadModel(mode,setStat){
       else buf=new Uint8Array(await r.arrayBuffer());
     }catch(e){const net=await fetch(url);buf=new Uint8Array(await net.arrayBuffer())}
   }
-  setStat('Starting engine...',0.16);
-  const tryEp=async ep=>{const s=await ort.InferenceSession.create(buf,{executionProviders:[ep],graphOptimizationLevel:'all',enableMemPattern:false,enableCpuMemArena:false});
-    await s.run({input:new ort.Tensor('float32',new Float32Array(4*M.dimf*256),[1,4,M.dimf,256])});return s};
-  if(navigator.gpu){try{sessions[mode]=await tryEp('webgpu');engine='WebGPU';return sessions[mode]}catch(e){console.warn('webgpu failed',e)}}
-  sessions[mode]=await tryEp('wasm');engine='WebAssembly'+(ort.env.wasm.numThreads>1?' ('+ort.env.wasm.numThreads+' threads)':'');
+  tm('model bytes ready');setStat('Starting engine...',0.16);
+  const tryEp=async ep=>{const s=await ort.InferenceSession.create(buf,{executionProviders:[ep],graphOptimizationLevel:GOL,enableMemPattern:false,enableCpuMemArena:false});tm('session created ('+ep+')');
+    if(ep==='wasm'&&!SMOKE_WASM)return s;await s.run({input:new ort.Tensor('float32',new Float32Array(4*M.dimf*256),[1,4,M.dimf,256])});return s};
+  if(navigator.gpu){try{sessions[mode]=await tryEp('webgpu');engine='WebGPU';tm('session ready (webgpu)');return sessions[mode]}catch(e){console.warn('webgpu failed',e)}}
+  sessions[mode]=await tryEp('wasm');tm('session ready (wasm)');engine='WebAssembly'+(ort.env.wasm.numThreads>1?' ('+ort.env.wasm.numThreads+' threads)':'');
   return sessions[mode];
 }
 async function decode(file){
@@ -96,12 +98,19 @@ function save(blob,name){const a=document.createElement('a');a.href=URL.createOb
 const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 let ctx,state=null;
 function show(id){for(const i of ['pick','prog','res'])$(i).classList.toggle('hide',i!==id)}
+const warmUI=(t,p)=>{$('warm').textContent=t};
+function warm(mode){
+  if(ready[mode])return ready[mode];
+  sink=warmUI;$('warm').textContent='Getting ready in the background...';
+  ready[mode]=loadModel(mode).then(r=>{if(sink===warmUI)$('warm').textContent='Ready. Drop a song.';return r}).catch(e=>{delete ready[mode];console.warn(e);$('warm').textContent='Will load when you pick a song.'});
+  return ready[mode];
+}
 async function run(file){
   show('prog');$('fname').textContent=file.name;
   const setStat=(t,p)=>{$('stat').textContent=t;if(p!=null)$('pb').style.width=Math.round(p*100)+'%'};
   try{
     const mode=$('mode').value,M=MODELS[mode];
-    const session=await loadModel(mode,setStat);
+    sink=setStat;const session=await (ready[mode]||warm(mode).then(()=>loadModel(mode)));sink=setStat;
     setStat('Decoding audio...',0.18);
     const {L,R,sr}=await decode(file);
     const t0=performance.now();
@@ -155,6 +164,8 @@ $('dm').onclick=e=>busy(e.target,async()=>save(await enc(state.inst),state.name+
 $('dall').onclick=e=>busy(e.target,async()=>{const v=new Uint8Array(await (await enc(state.voc)).arrayBuffer()),m=new Uint8Array(await (await enc(state.inst)).arrayBuffer());
   save(zip([[state.name+' (vocals).'+ext(),v],[state.name+' (music).'+ext(),m]]),state.name+' (stems).zip')});
 $('again').onclick=()=>{stop();state=null;offset=0;$('pb').style.width='0';show('pick')};
+$('mode').onchange=()=>warm($('mode').value);
+if(document.readyState==='complete')setTimeout(()=>warm($('mode').value),50);else addEventListener('load',()=>setTimeout(()=>warm($('mode').value),50));
 const f=$('file'),d=$('drop');d.onclick=()=>f.click();f.onchange=()=>f.files[0]&&run(f.files[0]);
 d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');
 d.ondrop=e=>{e.preventDefault();d.classList.remove('over');e.dataTransfer.files[0]&&run(e.dataTransfer.files[0])};
