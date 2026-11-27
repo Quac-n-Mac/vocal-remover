@@ -7,7 +7,7 @@ b=lambda d:base64.b64encode(d).decode()
 gz=lambda d:b(gzip.compress(d,9))
 rd=lambda p:open(p,'rb').read()
 html=open('index.html').read()
-js=open('dsp.js').read().replace('export ','')+'\n'+re.sub(r"import \{separate\} from './dsp.js';\n",'',open('app.js').read())
+js=open('dsp.js').read().replace('export ','')+'\n'+re.sub(r"import \{[^}]*\} from './dsp.js';\n",'',open('app.js').read())
 html=html.replace('<script type="module" src="app.js"></script>','')
 emb=''.join('<script id="%s" type="text/plain">%s</script>\n'%(i,v) for i,v in [
  ('emb-ort',gz(rd('vendor/ort.webgpu.min.mjs'))),

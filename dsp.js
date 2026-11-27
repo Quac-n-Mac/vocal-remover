@@ -86,3 +86,28 @@ export async function separate(L,R,runModel,onProgress,overlap=1,comp=1.0,DIMF=3
   for(let i=0;i<n;i++){const d=wsum[i]>1e-6?wsum[i]:1;r[0][i]=out[0][i]/d;r[1][i]=out[1][i]/d}
   return r;
 }
+
+// ---- post-processing: make the music stem sound like the original ----
+// restoreHighs: the model's vocal estimate is low-passed so everything above the cutoff stays exactly as in the original.
+// matchLoud: scale the music stem so its level equals the original song's level (gain capped at +6 dB, never clips).
+export function firLowpass(fc,sr,taps=127){
+  const h=new Float64Array(taps),m=(taps-1)/2;let s=0;
+  for(let i=0;i<taps;i++){const k=i-m,x=2*fc/sr*k;const sinc=k===0?2*fc/sr:Math.sin(Math.PI*x)/(Math.PI*k);
+    h[i]=sinc*(0.42-0.5*Math.cos(2*Math.PI*i/(taps-1))+0.08*Math.cos(4*Math.PI*i/(taps-1)));s+=h[i]}
+  for(let i=0;i<taps;i++)h[i]/=s;return h;
+}
+function conv(x,h){const n=x.length,t=h.length,m=(t-1)/2,y=new Float32Array(n);
+  for(let i=0;i<n;i++){let a=0;const lo=Math.max(0,i+m-n+1),hi=Math.min(t,i+m+1);for(let k=lo;k<hi;k++)a+=h[k]*x[i+m-k];y[i]=a}return y}
+export function polish(mix,voc,inst,sr,{restoreHighs=true,matchLoud=true}={}){
+  let outVoc=voc,outInst=inst,gain=1;
+  if(restoreHighs){const h=firLowpass(15000,sr);
+    outVoc=[0,1].map(c=>conv(voc[c],h));
+    outInst=[0,1].map(c=>{const o=new Float32Array(mix[c].length),v=outVoc[c];for(let i=0;i<o.length;i++)o[i]=mix[c][i]-v[i];return o})}
+  if(matchLoud){
+    const rms=a=>{let s=0,n=0;for(const ch of a)for(let i=0;i<ch.length;i+=3){s+=ch[i]*ch[i];n++}return Math.sqrt(s/n)};
+    let pk=0;for(const ch of outInst)for(let i=0;i<ch.length;i++){const v=Math.abs(ch[i]);if(v>pk)pk=v}
+    gain=Math.min(2,rms(mix)/Math.max(rms(outInst),1e-9),pk>0?0.98/pk:1);gain=Math.max(gain,1);
+    if(gain>1.0001){const h=firLowpass(15000,sr);  // boost only below the cutoff so the restored highs stay exactly original
+      outInst=outInst.map(ch=>{const lp=conv(ch,h),o=new Float32Array(ch.length);for(let i=0;i<o.length;i++)o[i]=lp[i]*gain+(ch[i]-lp[i]);return o})}}
+  return {voc:outVoc,inst:outInst,gain};
+}

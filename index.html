@@ -26,6 +26,7 @@ button.sec{background:#252b3a;color:var(--fg)}button:disabled{opacity:.45;cursor
 <div class="row" style="margin-top:14px"><label for="mode" style="font-weight:600">Mode</label>
 <select id="mode" style="background:#252b3a;color:#e8ebf2;border:0;border-radius:10px;padding:10px"><option value="fast" selected>Fast (about 2.5x faster)</option><option value="quality">Quality (slower, slightly cleaner)</option></select></div>
 <p class="mut" style="margin:8px 0 0">Fast scored within about 0.1 dB of Quality on my test clips, but can leave a bit more bleed on some songs. Switch to Quality if a song sounds smeared.</p>
+<label class="mut" style="display:block;margin-top:10px"><input type="checkbox" id="match" checked> Match the original sound (keep full highs and the original song's loudness in the music track)</label>
 <input type="file" id="file" accept="audio/*,video/*" class="hide"></div>
 <div class="card hide" id="prog"><div id="fname" style="font-weight:600"></div>
 <div class="bar"><i id="pb"></i></div><div class="row"><span class="mut" id="stat"></span></div></div>

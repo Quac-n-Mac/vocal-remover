@@ -1,4 +1,4 @@
-import {separate} from './dsp.js';
+import {separate,polish} from './dsp.js';
 const $=id=>document.getElementById(id);
 // cross-origin isolation for threaded wasm
 if('serviceWorker' in navigator && !crossOriginIsolated && location.protocol.startsWith('http')){
@@ -113,7 +113,9 @@ async function run(file){
     const rest=[new Float32Array(L.length),new Float32Array(L.length)];
     for(let i=0;i<L.length;i++){rest[0][i]=L[i]-out[0][i];rest[1][i]=R[i]-out[1][i]}
     const V=M.stem==='vocals'?out:rest,inst=M.stem==='vocals'?rest:out;
-    state={name:file.name.replace(/\.[^.]+$/,''),sr,mix:[L,R],inst,voc:V};
+    let fv=V,fi=inst;
+    if($('match').checked){setStat('Matching the original sound...',0.99);await new Promise(r=>setTimeout(r,30));const p=polish([L,R],V,inst,sr);fv=p.voc;fi=p.inst}
+    state={name:file.name.replace(/\.[^.]+$/,''),sr,mix:[L,R],inst:fi,voc:fv};
     $('eng').textContent='Done in '+fmt((performance.now()-t0)/1000)+' on '+engine;
     show('res');draw();
   }catch(e){console.error(e);setStat('Something went wrong: '+(e.message||e)+'. Try a different file or browser.',0)}
