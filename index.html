@@ -29,9 +29,9 @@ button.sec{background:#252b3a;color:var(--fg)}button:disabled{opacity:.45;cursor
 <div class="card hide" id="res">
 <canvas id="wave" width="1400" height="140"></canvas>
 <div class="row" style="margin:12px 0"><button id="play">Play</button><span class="mut" id="time">0:00</span><span class="mut" id="eng" style="margin-left:auto"></span></div>
-<div class="trk"><label>Vocals</label><input type="range" id="vv" min="0" max="1" step="0.01" value="1"><button class="sec" id="dv">WAV</button></div>
-<div class="trk"><label>Music</label><input type="range" id="vm" min="0" max="1" step="0.01" value="1"><button class="sec" id="dm">WAV</button></div>
-<div class="row" style="margin-top:12px"><button id="dall">Download both (ZIP)</button><button class="sec" id="again">Another song</button></div>
+<div class="trk"><label>Vocals</label><input type="range" id="vv" min="0" max="1" step="0.01" value="1"><button class="sec" id="dv">Download</button></div>
+<div class="trk"><label>Music</label><input type="range" id="vm" min="0" max="1" step="0.01" value="1"><button class="sec" id="dm">Download</button></div>
+<div class="row" style="margin-top:12px"><select id="fmt" style="background:#252b3a;color:#e8ebf2;border:0;border-radius:10px;padding:10px"><option value="wav">WAV (lossless)</option><option value="mp3">MP3 320 kbps</option></select><button id="dall">Download both (ZIP)</button><button class="sec" id="again">Another song</button></div>
 <p class="mut">Tip: slide Vocals to 0 for karaoke, or Music to 0 for an acapella.</p></div>
 <p class="mut">Model: UVR MDX-Net Inst HQ 3 (MIT licensed project). Engine: ONNX Runtime Web with WebGPU, falling back to WebAssembly.</p>
 </main><script type="module" src="app.js"></script></body></html>

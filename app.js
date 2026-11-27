@@ -25,7 +25,7 @@ async function loadModel(setStat){
   ort.env.wasm.wasmPaths=new URL('./vendor/',location.href).href;
   ort.env.wasm.numThreads=crossOriginIsolated?Math.min(navigator.hardwareConcurrency||4,8):1;
   const url='model/inst.onnx';
-  try{const c=await caches.open('vr-model-v1');let r=await c.match(url);
+  try{const c=await caches.open('vr-model-v2');let r=await c.match(url);
     if(!r){const net=await fetch(url);const len=+net.headers.get('content-length')||66759214;
       const rd=net.body.getReader();const parts=[];let got=0;
       for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;setStat('Downloading model '+Math.round(got/len*100)+'% (first time only)',got/len*0.15)}
@@ -56,6 +56,20 @@ function wav(L,R,sr){
   let o=44;const cl=x=>x>1?32767:x<-1?-32768:Math.round(x*32767);
   for(let i=0;i<n;i++){v.setInt16(o,cl(L[i]),true);v.setInt16(o+2,cl(R[i]),true);o+=4}
   return new Uint8Array(buf);
+}
+async function lame(){
+  const OFF=document.getElementById('emb-lame');
+  if(OFF){const r=await fetch('data:application/octet-stream;base64,'+OFF.textContent.trim());
+    const u=URL.createObjectURL(new Blob([await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()],{type:'text/javascript'}));return import(u)}
+  return import('./vendor/lamejs.js');
+}
+async function mp3(L,R,sr,kbps=320){
+  const {Mp3Encoder}=await lame();const enc=new Mp3Encoder(2,sr,kbps),out=[];
+  const cv=a=>{const o=new Int16Array(a.length);for(let i=0;i<a.length;i++){const v=a[i];o[i]=v>1?32767:v<-1?-32768:Math.round(v*32767)}return o};
+  const l=cv(L),r=cv(R),B=1152*16;
+  for(let i=0;i<l.length;i+=B){const x=enc.encodeBuffer(l.subarray(i,i+B),r.subarray(i,i+B));if(x.length)out.push(new Uint8Array(x));if((i/B)%40==0)await new Promise(q=>setTimeout(q))}
+  const e=enc.flush();if(e.length)out.push(new Uint8Array(e));
+  return new Blob(out,{type:'audio/mpeg'});
 }
 const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
 const crc=d=>{let c=~0;for(let i=0;i<d.length;i++)c=crcT[(c^d[i])&255]^(c>>>8);return ~c>>>0};
@@ -120,9 +134,14 @@ $('play').onclick=()=>{if(playing){offset=pos();stop()}else play(offset)};
 $('wave').onclick=e=>{const r=e.target.getBoundingClientRect();const t=(e.clientX-r.left)/r.width*state.mix[0].length/state.sr;playing?play(t):(offset=t,tick())};
 $('vv').oninput=()=>gains[0]&&(gains[0].gain.value=+$('vv').value);
 $('vm').oninput=()=>gains[1]&&(gains[1].gain.value=+$('vm').value);
-$('dv').onclick=()=>save(new Blob([wav(...state.voc,state.sr)],{type:'audio/wav'}),state.name+' (vocals).wav');
-$('dm').onclick=()=>save(new Blob([wav(...state.inst,state.sr)],{type:'audio/wav'}),state.name+' (music).wav');
-$('dall').onclick=()=>save(zip([[state.name+' (vocals).wav',wav(...state.voc,state.sr)],[state.name+' (music).wav',wav(...state.inst,state.sr)]]),state.name+' (stems).zip');
+const fmtSel=()=>$('fmt').value;
+async function enc(a){const mp=fmtSel()==='mp3';return mp?await mp3(a[0],a[1],state.sr):new Blob([wav(a[0],a[1],state.sr)],{type:'audio/wav'})}
+const ext=()=>fmtSel()==='mp3'?'mp3':'wav';
+const busy=async(btn,fn)=>{const t=btn.textContent;btn.disabled=true;btn.textContent='Encoding...';try{await fn()}finally{btn.disabled=false;btn.textContent=t}};
+$('dv').onclick=e=>busy(e.target,async()=>save(await enc(state.voc),state.name+' (vocals).'+ext()));
+$('dm').onclick=e=>busy(e.target,async()=>save(await enc(state.inst),state.name+' (music).'+ext()));
+$('dall').onclick=e=>busy(e.target,async()=>{const v=new Uint8Array(await (await enc(state.voc)).arrayBuffer()),m=new Uint8Array(await (await enc(state.inst)).arrayBuffer());
+  save(zip([[state.name+' (vocals).'+ext(),v],[state.name+' (music).'+ext(),m]]),state.name+' (stems).zip')});
 $('again').onclick=()=>{stop();state=null;offset=0;$('pb').style.width='0';show('pick')};
 const f=$('file'),d=$('drop');d.onclick=()=>f.click();f.onchange=()=>f.files[0]&&run(f.files[0]);
 d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');

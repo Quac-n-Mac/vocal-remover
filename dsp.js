@@ -52,16 +52,19 @@ export function istft(re,im,T,n){
 export const CHUNK=HOP*(DIMT-1),TRIM=NFFT/2,GEN=CHUNK-2*TRIM;
 // runModel(Float32Array[4*DIMF*DIMT]) -> Promise<Float32Array same size>
 // returns instrumental (model output) as [L,R]
-export async function separate(L,R,runModel,onProgress,comp=1.0){
-  const n=L.length,pad=GEN-(n%GEN),tot=n+pad+2*TRIM;
+export async function separate(L,R,runModel,onProgress,overlap=1,comp=1.0){
+  // overlap=1: no overlap (fast). overlap=2: 50% overlap with smooth cross-fade (cleaner seams, 2x slower)
+  const n=L.length,STEP=Math.floor(GEN/overlap);
+  const nch=Math.max(1,Math.ceil((n+GEN-STEP)/STEP));
+  const tot=(nch-1)*STEP+CHUNK+GEN;
   const mix=[new Float32Array(tot),new Float32Array(tot)];
   mix[0].set(L,TRIM);mix[1].set(R,TRIM);
-  const nch=Math.ceil((n+pad)/GEN);
-  const out=[new Float32Array(n+pad),new Float32Array(n+pad)];
+  const out=[new Float32Array(tot),new Float32Array(tot)],wsum=new Float32Array(tot);
+  const w=new Float32Array(GEN);for(let i=0;i<GEN;i++)w[i]=overlap>1?Math.sin(Math.PI*(i+0.5)/GEN)**2:1;
   for(let c=0;c<nch;c++){
     const inp=new Float32Array(4*DIMF*DIMT);
     for(let ch=0;ch<2;ch++){
-      const {re,im,T}=stft(mix[ch].subarray(c*GEN,c*GEN+CHUNK));
+      const {re,im,T}=stft(mix[ch].subarray(c*STEP,c*STEP+CHUNK));
       for(let f=0;f<DIMF;f++)for(let t=0;t<DIMT;t++){
         inp[((ch*2)*DIMF+f)*DIMT+t]=re[f*T+t];inp[((ch*2+1)*DIMF+f)*DIMT+t]=im[f*T+t]}}
     const res=await runModel(inp);
@@ -69,9 +72,12 @@ export async function separate(L,R,runModel,onProgress,comp=1.0){
       const re=new Float32Array(BINS*DIMT),im=new Float32Array(BINS*DIMT);
       for(let f=0;f<DIMF;f++)for(let t=0;t<DIMT;t++){
         re[f*DIMT+t]=res[((ch*2)*DIMF+f)*DIMT+t]*comp;im[f*DIMT+t]=res[((ch*2+1)*DIMF+f)*DIMT+t]*comp}
-      const y=istft(re,im,DIMT,CHUNK);
-      out[ch].set(y.subarray(TRIM,TRIM+GEN),c*GEN)}
+      const y=istft(re,im,DIMT,CHUNK),o=out[ch],base=c*STEP;
+      for(let i=0;i<GEN;i++)o[base+i]+=y[TRIM+i]*w[i]}
+    for(let i=0;i<GEN;i++)wsum[c*STEP+i]+=w[i];
     onProgress&&onProgress((c+1)/nch);
   }
-  return [out[0].subarray(0,n),out[1].subarray(0,n)];
+  const r=[new Float32Array(n),new Float32Array(n)];
+  for(let i=0;i<n;i++){const d=wsum[i]>1e-6?wsum[i]:1;r[0][i]=out[0][i]/d;r[1][i]=out[1][i]/d}
+  return r;
 }
