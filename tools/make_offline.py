@@ -14,6 +14,7 @@ emb=''.join('<script id="%s" type="text/plain">%s</script>\n'%(i,v) for i,v in [
  ('emb-glue',gz(rd('vendor/ort-wasm-simd-threaded.asyncify.mjs'))),
  ('emb-wasm',gz(rd('vendor/ort-wasm-simd-threaded.asyncify.wasm'))),
  ('emb-lame',gz(rd('vendor/lamejs.js'))),
+ ('emb-model-fast',b(open('model/fast.onnx','rb').read())),
  ('emb-model',b(model))])
 html=html.replace('</body>',emb+'<script type="module">\n'+js+'\n</script></body>')
 html=html.replace('Runs 100% in your browser.','Works fully offline in this single file.')

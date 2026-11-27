@@ -1,5 +1,5 @@
 // STFT / iSTFT and MDX-Net chunked separation. Own implementation.
-export const NFFT=6144,HOP=1024,DIMF=3072,DIMT=256,BINS=NFFT/2+1;
+export const NFFT=6144,HOP=1024,DIMT=256,BINS=NFFT/2+1;
 const M=NFFT/3;
 const win=new Float64Array(NFFT);for(let i=0;i<NFFT;i++)win[i]=0.5-0.5*Math.cos(2*Math.PI*i/NFFT);
 // twiddles
@@ -52,7 +52,7 @@ export function istft(re,im,T,n){
 export const CHUNK=HOP*(DIMT-1),TRIM=NFFT/2,GEN=CHUNK-2*TRIM;
 // runModel(Float32Array[4*DIMF*DIMT]) -> Promise<Float32Array same size>
 // returns instrumental (model output) as [L,R]
-export async function separate(L,R,runModel,onProgress,overlap=1,comp=1.0){
+export async function separate(L,R,runModel,onProgress,overlap=1,comp=1.0,DIMF=3072){
   // overlap=1: no overlap (fast). overlap=2: 50% overlap with smooth cross-fade (cleaner seams, 2x slower)
   const n=L.length,STEP=Math.floor(GEN/overlap);
   const nch=Math.max(1,Math.ceil((n+GEN-STEP)/STEP));
@@ -61,13 +61,18 @@ export async function separate(L,R,runModel,onProgress,overlap=1,comp=1.0){
   mix[0].set(L,TRIM);mix[1].set(R,TRIM);
   const out=[new Float32Array(tot),new Float32Array(tot)],wsum=new Float32Array(tot);
   const w=new Float32Array(GEN);for(let i=0;i<GEN;i++)w[i]=overlap>1?Math.sin(Math.PI*(i+0.5)/GEN)**2:1;
-  for(let c=0;c<nch;c++){
+  const prep=c=>{
     const inp=new Float32Array(4*DIMF*DIMT);
     for(let ch=0;ch<2;ch++){
       const {re,im,T}=stft(mix[ch].subarray(c*STEP,c*STEP+CHUNK));
       for(let f=0;f<DIMF;f++)for(let t=0;t<DIMT;t++){
         inp[((ch*2)*DIMF+f)*DIMT+t]=re[f*T+t];inp[((ch*2+1)*DIMF+f)*DIMT+t]=im[f*T+t]}}
-    const res=await runModel(inp);
+    return inp};
+  let nextInp=prep(0);
+  for(let c=0;c<nch;c++){
+    const job=runModel(nextInp);            // model runs in its own thread/worker
+    nextInp=c+1<nch?prep(c+1):null;         // meanwhile prepare the next chunk
+    const res=await job;
     for(let ch=0;ch<2;ch++){
       const re=new Float32Array(BINS*DIMT),im=new Float32Array(BINS*DIMT);
       for(let f=0;f<DIMF;f++)for(let t=0;t<DIMT;t++){

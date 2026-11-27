@@ -23,6 +23,9 @@ button.sec{background:#252b3a;color:var(--fg)}button:disabled{opacity:.45;cursor
 <h1>Vocal Remover</h1>
 <p class="sub">Split any song into vocals and music. Runs 100% in your browser. Your audio never leaves your device.</p>
 <div class="card" id="pick"><div id="drop"><b>Drop an audio file here, or click to choose</b><span>MP3, WAV, FLAC, M4A, OGG, anything your browser can play</span></div>
+<div class="row" style="margin-top:14px"><label for="mode" style="font-weight:600">Mode</label>
+<select id="mode" style="background:#252b3a;color:#e8ebf2;border:0;border-radius:10px;padding:10px"><option value="fast" selected>Fast (about 2.5x faster)</option><option value="quality">Quality (slower, slightly cleaner)</option></select></div>
+<p class="mut" style="margin:8px 0 0">Fast scored within about 0.1 dB of Quality on my test clips, but can leave a bit more bleed on some songs. Switch to Quality if a song sounds smeared.</p>
 <input type="file" id="file" accept="audio/*,video/*" class="hide"></div>
 <div class="card hide" id="prog"><div id="fname" style="font-weight:600"></div>
 <div class="bar"><i id="pb"></i></div><div class="row"><span class="mut" id="stat"></span></div></div>

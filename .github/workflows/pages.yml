@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch ONNX Runtime wasm, the model and lamejs
+      - name: Fetch ONNX Runtime wasm and the model
         run: |
           npm pack onnxruntime-web@1.31.1
           tar xzf onnxruntime-web-1.31.1.tgz
@@ -27,6 +27,9 @@ jobs:
           pip install onnx numpy
           mkdir -p model
           python3 tools/to_fp16.py /tmp/inst32.onnx model/inst.onnx
+          curl -fL -o /tmp/fast32.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_2_9682.onnx
+          test $(stat -c %s /tmp/fast32.onnx) -gt 25000000
+          python3 tools/to_fp16.py /tmp/fast32.onnx model/fast.onnx
           npm pack @breezystack/lamejs
           tar xzf breezystack-lamejs-*.tgz
           cp package/dist/lamejs.js vendor/lamejs.js
@@ -39,7 +42,7 @@ jobs:
           python3 tools/make_offline.py
           gh release delete offline-latest --cleanup-tag --yes || true
           gh release create offline-latest VocalRemover-offline.html --title "Offline single-file version" --notes "One HTML file with the model embedded. Download it and open it in Chrome, Edge or Firefox. No internet needed. Slower than the hosted site because browsers run local files single-threaded."
-          mv VocalRemover-offline.html _site/
+          mv VocalRemover-offline.html _site/ 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

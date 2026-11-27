@@ -4,42 +4,50 @@ const $=id=>document.getElementById(id);
 if('serviceWorker' in navigator && !crossOriginIsolated && location.protocol.startsWith('http')){
   navigator.serviceWorker.register('sw.js').then(r=>{ if(!navigator.serviceWorker.controller) setTimeout(()=>location.reload(),300) }).catch(()=>{});
 }
-let ort,session,engine='';
-async function loadModel(setStat){
-  const OFF=document.getElementById('emb-model');
-  let buf;
+let ort,engine='';const sessions={};
+const MODELS={
+  fast:{file:'model/fast.onnx',emb:'emb-model-fast',dimf:2048,stem:'vocals',size:15e6,cache:'vr-fast-v1'},
+  quality:{file:'model/inst.onnx',emb:'emb-model',dimf:3072,stem:'inst',size:33.4e6,cache:'vr-model-v2'}};
+const OFF=!!document.getElementById('emb-ort');
+const raw=async(id,gz)=>{const t=document.getElementById(id).textContent.trim();const r=await fetch('data:application/octet-stream;base64,'+t);
+  return gz?new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():r.arrayBuffer()};
+async function loadEngine(setStat){
+  if(ort)return;
   if(OFF){
-    const raw=async(id,gz)=>{const t=document.getElementById(id).textContent.trim();const r=await fetch('data:application/octet-stream;base64,'+t);
-      return gz?new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():r.arrayBuffer()};
     setStat('Unpacking offline engine...',0.02);
     const mod=async(id,gz)=>URL.createObjectURL(new Blob([await raw(id,gz)],{type:'text/javascript'}));
     const wasm=URL.createObjectURL(new Blob([await raw('emb-wasm',true)],{type:'application/wasm'}));
     const ortUrl=await mod('emb-ort',true),glue=await mod('emb-glue',true);
     ort=await import(ortUrl);
     ort.env.wasm.wasmPaths={mjs:glue,wasm:wasm};
-    ort.env.wasm.numThreads=crossOriginIsolated?Math.min(navigator.hardwareConcurrency||4,8):1;
-    setStat('Unpacking model...',0.1);
-    buf=new Uint8Array(await raw('emb-model',false));
   }else{
-  ort=await import('./vendor/ort.webgpu.min.mjs');
-  ort.env.wasm.wasmPaths=new URL('./vendor/',location.href).href;
+    ort=await import('./vendor/ort.webgpu.min.mjs');
+    ort.env.wasm.wasmPaths=new URL('./vendor/',location.href).href;
+  }
   ort.env.wasm.numThreads=crossOriginIsolated?Math.min(navigator.hardwareConcurrency||4,8):1;
-  const url='model/inst.onnx';
-  try{const c=await caches.open('vr-model-v2');let r=await c.match(url);
-    if(!r){const net=await fetch(url);const len=+net.headers.get('content-length')||66759214;
-      const rd=net.body.getReader();const parts=[];let got=0;
-      for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;setStat('Downloading model '+Math.round(got/len*100)+'% (first time only)',got/len*0.15)}
-      buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}
-      await c.put(url,new Response(buf));}
-    else buf=new Uint8Array(await r.arrayBuffer());
-  }catch(e){const net=await fetch(url);buf=new Uint8Array(await net.arrayBuffer())}
+}
+async function loadModel(mode,setStat){
+  if(sessions[mode])return sessions[mode];
+  await loadEngine(setStat);
+  const M=MODELS[mode];let buf;
+  if(OFF){setStat('Unpacking model...',0.1);buf=new Uint8Array(await raw(M.emb,false))}
+  else{
+    const url=M.file;
+    try{const c=await caches.open(M.cache);let r=await c.match(url);
+      if(!r){const net=await fetch(url);const len=+net.headers.get('content-length')||M.size;
+        const rd=net.body.getReader();const parts=[];let got=0;
+        for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;setStat('Downloading model '+Math.round(got/len*100)+'% (first time only)',got/len*0.15)}
+        buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}
+        await c.put(url,new Response(buf));}
+      else buf=new Uint8Array(await r.arrayBuffer());
+    }catch(e){const net=await fetch(url);buf=new Uint8Array(await net.arrayBuffer())}
   }
   setStat('Starting engine...',0.16);
   const tryEp=async ep=>{const s=await ort.InferenceSession.create(buf,{executionProviders:[ep],graphOptimizationLevel:'all',enableMemPattern:false,enableCpuMemArena:false});
-    // smoke test
-    await s.run({input:new ort.Tensor('float32',new Float32Array(4*3072*256),[1,4,3072,256])});return s};
-  if(navigator.gpu){try{session=await tryEp('webgpu');engine='WebGPU';return}catch(e){console.warn('webgpu failed',e)}}
-  session=await tryEp('wasm');engine='WebAssembly'+(ort.env.wasm.numThreads>1?' ('+ort.env.wasm.numThreads+' threads)':'');
+    await s.run({input:new ort.Tensor('float32',new Float32Array(4*M.dimf*256),[1,4,M.dimf,256])});return s};
+  if(navigator.gpu){try{sessions[mode]=await tryEp('webgpu');engine='WebGPU';return sessions[mode]}catch(e){console.warn('webgpu failed',e)}}
+  sessions[mode]=await tryEp('wasm');engine='WebAssembly'+(ort.env.wasm.numThreads>1?' ('+ort.env.wasm.numThreads+' threads)':'');
+  return sessions[mode];
 }
 async function decode(file){
   const ab=await file.arrayBuffer();
@@ -92,17 +100,19 @@ async function run(file){
   show('prog');$('fname').textContent=file.name;
   const setStat=(t,p)=>{$('stat').textContent=t;if(p!=null)$('pb').style.width=Math.round(p*100)+'%'};
   try{
-    if(!session)await loadModel(setStat);
+    const mode=$('mode').value,M=MODELS[mode];
+    const session=await loadModel(mode,setStat);
     setStat('Decoding audio...',0.18);
     const {L,R,sr}=await decode(file);
     const t0=performance.now();
-    const inst=await separate(L,R,async inp=>{
-      const o=await session.run({input:new ort.Tensor('float32',inp,[1,4,3072,256])});
+    const out=await separate(L,R,async inp=>{
+      const o=await session.run({input:new ort.Tensor('float32',inp,[1,4,M.dimf,256])});
       const d=o.output.data.slice?o.output.data.slice():o.output.data;o.output.dispose&&o.output.dispose();await new Promise(r=>setTimeout(r));return d},
       p=>{const el=(performance.now()-t0)/1000,eta=p>0.02?el/p*(1-p):0;
-        setStat('Separating '+Math.round(p*100)+'%'+(eta?' (about '+fmt(eta)+' left)':'')+' using '+engine,0.2+p*0.8)});
-    const V=[new Float32Array(L.length),new Float32Array(L.length)];
-    for(let i=0;i<L.length;i++){V[0][i]=L[i]-inst[0][i];V[1][i]=R[i]-inst[1][i]}
+        setStat('Separating '+Math.round(p*100)+'%'+(eta?' (about '+fmt(eta)+' left)':'')+' using '+engine,0.2+p*0.8)},1,1,M.dimf);
+    const rest=[new Float32Array(L.length),new Float32Array(L.length)];
+    for(let i=0;i<L.length;i++){rest[0][i]=L[i]-out[0][i];rest[1][i]=R[i]-out[1][i]}
+    const V=M.stem==='vocals'?out:rest,inst=M.stem==='vocals'?rest:out;
     state={name:file.name.replace(/\.[^.]+$/,''),sr,mix:[L,R],inst,voc:V};
     $('eng').textContent='Done in '+fmt((performance.now()-t0)/1000)+' on '+engine;
     show('res');draw();
