@@ -1,0 +1,37 @@
+name: Deploy Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch ONNX Runtime wasm and the model
+        run: |
+          npm pack onnxruntime-web@1.31.1
+          tar xzf onnxruntime-web-1.31.1.tgz
+          cp package/dist/ort-wasm-simd-threaded.asyncify.wasm vendor/
+          cp package/dist/ort.webgpu.min.mjs package/dist/ort-wasm-simd-threaded.asyncify.mjs vendor/
+          rm -rf package onnxruntime-web-1.31.1.tgz
+          mkdir -p model
+          curl -fL -o model/inst.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx
+          test $(stat -c %s model/inst.onnx) -gt 60000000
+          mkdir _site && cp -r index.html app.js dsp.js sw.js vendor model _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: d
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vocal Remover</title>
+<style>
+:root{--bg:#0e1015;--card:#171a22;--line:#262b38;--fg:#e8ebf2;--mut:#8a93a8;--acc:#6ea8ff;--acc2:#ff7ab0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 18px 80px}
+h1{font-size:28px;margin:0 0 4px}p.sub{color:var(--mut);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:18px}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:44px 16px;text-align:center;cursor:pointer;transition:.15s}
+#drop.over,#drop:hover{border-color:var(--acc);background:#1a2030}
+#drop b{display:block;font-size:18px}#drop span{color:var(--mut);font-size:14px}
+button{background:var(--acc);color:#07101f;border:0;border-radius:10px;padding:10px 16px;font:600 15px inherit;cursor:pointer}
+button.sec{background:#252b3a;color:var(--fg)}button:disabled{opacity:.45;cursor:default}
+.bar{height:12px;background:#222838;border-radius:8px;overflow:hidden;margin:12px 0 6px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .2s}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mut{color:var(--mut);font-size:14px}
+.trk{display:grid;grid-template-columns:90px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.trk:first-of-type{border-top:0}.trk label{font-weight:600}.trk input[type=range]{width:100%}
+#wave{width:100%;height:70px;display:block;border-radius:10px;background:#11141b;cursor:pointer}
+.hide{display:none}a{color:var(--acc)}
+</style></head><body><main>
+<h1>Vocal Remover</h1>
+<p class="sub">Split any song into vocals and music. Runs 100% in your browser. Your audio never leaves your device.</p>
+<div class="card" id="pick"><div id="drop"><b>Drop an audio file here, or click to choose</b><span>MP3, WAV, FLAC, M4A, OGG, anything your browser can play</span></div>
+<input type="file" id="file" accept="audio/*,video/*" class="hide"></div>
+<div class="card hide" id="prog"><div id="fname" style="font-weight:600"></div>
+<div class="bar"><i id="pb"></i></div><div class="row"><span class="mut" id="stat"></span></div></div>
+<div class="card hide" id="res">
+<canvas id="wave" width="1400" height="140"></canvas>
+<div class="row" style="margin:12px 0"><button id="play">Play</button><span class="mut" id="time">0:00</span><span class="mut" id="eng" style="margin-left:auto"></span></div>
+<div class="trk"><label>Vocals</label><input type="range" id="vv" min="0" max="1" step="0.01" value="1"><button class="sec" id="dv">WAV</button></div>
+<div class="trk"><label>Music</label><input type="range" id="vm" min="0" max="1" step="0.01" value="1"><button class="sec" id="dm">WAV</button></div>
+<div class="row" style="margin-top:12px"><button id="dall">Download both (ZIP)</button><button class="sec" id="again">Another song</button></div>
+<p class="mut">Tip: slide Vocals to 0 for karaoke, or Music to 0 for an acapella.</p></div>
+<p class="mut">Model: UVR MDX-Net Inst HQ 3 (MIT licensed project). Engine: ONNX Runtime Web with WebGPU, falling back to WebAssembly.</p>
+</main><script type="module" src="app.js"></script></body></html>
